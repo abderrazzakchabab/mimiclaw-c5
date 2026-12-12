@@ -11,6 +11,7 @@
 #define MIMI_CHAN_EPISODE    "bench_episode"
 #define MIMI_CHAN_CLI        "cli"
 #define MIMI_CHAN_SYSTEM     "system"
+#define MIMI_CHAN_DISPLAY    "display"   /* questions asked from the touch screen */
 
 /* Message types on the bus */
 typedef struct {

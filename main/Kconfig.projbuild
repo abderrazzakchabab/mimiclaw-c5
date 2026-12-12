@@ -6,4 +6,11 @@ menu "MimiClaw"
             Enable the WebSocket episode bridge, memory measurement commands
             and resource probes. Suppress background messaging and scheduled
             jobs to isolate benchmark turns on a dedicated test board.
+    config MIMI_DISPLAY_NM_CYD_C5
+        bool "NM-CYD-C5 2.8\" touch screen (ST7789 + XPT2046)"
+        depends on IDF_TARGET_ESP32C5
+        default y
+        help
+            Drive the NM-CYD-C5 board's screen: chat view, quick prompts,
+            status page. Turn off for other ESP32-C5 boards.
 endmenu

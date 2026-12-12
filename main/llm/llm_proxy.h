@@ -41,6 +41,7 @@ esp_err_t llm_set_model(const char *model);
 /** The model and provider in use. Every measured run should be
  *  attributable to a configuration, and nothing reported these. */
 const char *llm_model_name(void);
+bool llm_has_api_key(void);
 const char *llm_provider_name(void);
 
 /**

@@ -91,6 +91,21 @@ bool gpio_policy_pin_is_allowed(int pin)
 #elif defined(CONFIG_IDF_TARGET_ESP32S3)
     return pin_is_allowed_impl(pin, MIMI_GPIO_ALLOWED_CSV,
                                MIMI_GPIO_MIN_PIN, MIMI_GPIO_MAX_PIN, false, true);
+#elif defined(CONFIG_IDF_TARGET_ESP32C5)
+    /* ESP32-C5: GPIO13/14 = USB Serial/JTAG, GPIO15 = PSRAM CS1, GPIO16-22 = SPI flash */
+    if (pin >= 13 && pin <= 22) {
+        return false;
+    }
+#if CONFIG_MIMI_DISPLAY_NM_CYD_C5
+    /* NM-CYD-C5 board wiring: screen/touch SPI 1,2,6,7,9; SD CS 10;
+       LCD CS/DC/backlight 23-25; speaker 26; RGB LED 27 */
+    if (pin == 1 || pin == 2 || pin == 6 || pin == 7 || pin == 9 || pin == 10 ||
+        (pin >= 23 && pin <= 27)) {
+        return false;
+    }
+#endif
+    return pin_is_allowed_impl(pin, MIMI_GPIO_ALLOWED_CSV,
+                               MIMI_GPIO_MIN_PIN, MIMI_GPIO_MAX_PIN, false, false);
 #else
     return pin_is_allowed_impl(pin, MIMI_GPIO_ALLOWED_CSV,
                                MIMI_GPIO_MIN_PIN, MIMI_GPIO_MAX_PIN, false, false);
@@ -113,6 +128,28 @@ bool gpio_policy_pin_forbidden_hint(int pin, char *result, size_t result_len)
                  pin);
         return true;
     }
+#elif defined(CONFIG_IDF_TARGET_ESP32C5)
+    if (pin == 13 || pin == 14) {
+        snprintf(result, result_len,
+                 "Error: pin %d is reserved for ESP32-C5 USB Serial/JTAG (GPIO13/14); choose a different pin",
+                 pin);
+        return true;
+    }
+    if (pin >= 15 && pin <= 22) {
+        snprintf(result, result_len,
+                 "Error: pin %d is reserved for ESP32-C5 flash/PSRAM (GPIO15-22); choose a different pin",
+                 pin);
+        return true;
+    }
+#if CONFIG_MIMI_DISPLAY_NM_CYD_C5
+    if (pin == 1 || pin == 2 || pin == 6 || pin == 7 || pin == 9 || pin == 10 ||
+        (pin >= 23 && pin <= 27)) {
+        snprintf(result, result_len,
+                 "Error: pin %d is wired to the NM-CYD-C5 screen, touch, SD, speaker or LED; choose GPIO 3, 4, 5, 8, 11 or 12",
+                 pin);
+        return true;
+    }
+#endif
 #else
     (void)pin;
     (void)result;

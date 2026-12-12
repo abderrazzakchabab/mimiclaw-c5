@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 
 /**
@@ -11,6 +12,7 @@ esp_err_t telegram_bot_init(void);
  * Start the Telegram polling task (long polling on Core 0).
  */
 esp_err_t telegram_bot_start(void);
+bool telegram_has_token(void);
 
 /**
  * Send a text message to a Telegram chat.

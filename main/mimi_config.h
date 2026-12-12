@@ -80,7 +80,11 @@
 /* Agent Loop */
 #define MIMI_AGENT_STACK             (24 * 1024)
 #define MIMI_AGENT_PRIO              6
+#if CONFIG_FREERTOS_NUMBER_OF_CORES == 1
+#define MIMI_AGENT_CORE              0   /* single-core targets (e.g. ESP32-C5) */
+#else
 #define MIMI_AGENT_CORE              1
+#endif
 #define MIMI_AGENT_MAX_HISTORY       20
 /* Thinking models issue one tool call per step and work forward in small
    moves, so a task a batching model finishes in a handful of calls can take
@@ -114,7 +118,7 @@
 #define MIMI_AGENT_SEND_WORKING_STATUS 1
 
 /* Timezone (POSIX TZ format) */
-#define MIMI_TIMEZONE                "PST8PDT,M3.2.0,M11.1.0"
+#define MIMI_TIMEZONE                "CET-1CEST,M3.5.0,M10.5.0/3"   /* Switzerland */
 
 /* LLM */
 #define MIMI_LLM_DEFAULT_MODEL       "claude-opus-4-5"

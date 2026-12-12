@@ -1,4 +1,5 @@
 #include "message_bus.h"
+#include "display/display_ui.h"
 #include "mimi_config.h"
 #include "esp_log.h"
 #include <string.h>
@@ -24,6 +25,7 @@ esp_err_t message_bus_init(void)
 
 esp_err_t message_bus_push_inbound(const mimi_msg_t *msg)
 {
+    display_ui_on_message(msg->channel, msg->content, true);
     if (xQueueSend(s_inbound_queue, msg, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGW(TAG, "Inbound queue full, dropping message");
         return ESP_ERR_NO_MEM;

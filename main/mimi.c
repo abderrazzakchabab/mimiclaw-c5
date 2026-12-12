@@ -29,6 +29,8 @@
 #include "heartbeat/heartbeat.h"
 #include "skills/skill_loader.h"
 #include "onboard/wifi_onboard.h"
+#include "display/display_ui.h"
+#include "mcp/mcp_client.h"
 
 static const char *TAG = "mimi";
 
@@ -75,6 +77,7 @@ static void outbound_dispatch_task(void *arg)
         if (message_bus_pop_outbound(&msg, UINT32_MAX) != ESP_OK) continue;
 
         ESP_LOGI(TAG, "Dispatching response to %s:%s", msg.channel, msg.chat_id);
+        display_ui_on_message(msg.channel, msg.content, false);
 
         if (strcmp(msg.channel, MIMI_CHAN_TELEGRAM) == 0) {
             esp_err_t send_err = telegram_send_message(msg.chat_id, msg.content);
@@ -100,6 +103,8 @@ static void outbound_dispatch_task(void *arg)
                harness can extract it without parsing interleaved log lines. */
             printf("\n<<<REPLY %s\n%s\n>>>REPLY\n", msg.chat_id, msg.content);
             fflush(stdout);
+        } else if (strcmp(msg.channel, MIMI_CHAN_DISPLAY) == 0) {
+            /* Shown on the touch screen by display_ui_on_message above. */
         } else if (strcmp(msg.channel, MIMI_CHAN_SYSTEM) == 0) {
             ESP_LOGI(TAG, "System message [%s]: %.128s", msg.chat_id, msg.content);
         } else {
@@ -130,6 +135,11 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(init_spiffs());
 
+    /* Touch screen (NM-CYD-C5); optional, the agent runs without it. */
+    if (display_ui_start() != ESP_OK) {
+        ESP_LOGW(TAG, "Display unavailable, continuing headless");
+    }
+
     /* Initialize subsystems */
     ESP_ERROR_CHECK(message_bus_init());
     ESP_ERROR_CHECK(memory_store_init());
@@ -142,6 +152,7 @@ void app_main(void)
     ESP_ERROR_CHECK(telegram_bot_init());
     ESP_ERROR_CHECK(feishu_bot_init());
     ESP_ERROR_CHECK(llm_proxy_init());
+    ESP_ERROR_CHECK(mcp_client_init());
     ESP_ERROR_CHECK(tool_registry_init());
     /* After the registry, so the advertised tool list matches the level. */
     ESP_ERROR_CHECK(mem_level_set(MIMI_MEM_LEVEL));
@@ -151,6 +162,8 @@ void app_main(void)
 
     /* Start Serial CLI first (works without WiFi) */
     ESP_ERROR_CHECK(serial_cli_init());
+    display_ui_register_cli();
+    mcp_client_register_cli();
 
     /* Start WiFi */
     esp_err_t wifi_err = wifi_manager_start();
@@ -171,6 +184,7 @@ void app_main(void)
 
     if (!wifi_ok) {
         ESP_LOGW(TAG, "Entering WiFi onboarding mode...");
+        display_ui_set_mode(DISP_MODE_SETUP);
         wifi_onboard_start(WIFI_ONBOARD_MODE_CAPTIVE);  /* blocks, restarts on success */
         return;  /* unreachable */
     }
@@ -180,6 +194,9 @@ void app_main(void)
     }
 
     {
+        ESP_LOGI(TAG, "Internal free before services: %d bytes (largest block %d)",
+                 (int)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (int)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
         /* Outbound dispatch task should start first to avoid dropping early replies. */
         ESP_ERROR_CHECK((xTaskCreatePinnedToCore(
             outbound_dispatch_task, "outbound",
@@ -196,8 +213,10 @@ void app_main(void)
             ESP_ERROR_CHECK(heartbeat_start());
         }
         ESP_ERROR_CHECK(ws_server_start());
+        mcp_client_start();
 
         ESP_LOGI(TAG, "All services started!");
+        display_ui_set_mode(DISP_MODE_READY);
     }
 
     ESP_LOGI(TAG, "MimiClaw ready. Type 'help' for CLI commands.");

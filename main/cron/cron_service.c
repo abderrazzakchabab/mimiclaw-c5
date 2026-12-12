@@ -1,3 +1,4 @@
+#include "esp_attr.h"
 #include "cron/cron_service.h"
 #include "mimi_config.h"
 #include "bus/message_bus.h"
@@ -16,7 +17,7 @@ static const char *TAG = "cron";
 
 #define MAX_CRON_JOBS  MIMI_CRON_MAX_JOBS
 
-static cron_job_t s_jobs[MAX_CRON_JOBS];
+EXT_RAM_BSS_ATTR static cron_job_t s_jobs[MAX_CRON_JOBS];
 static int s_job_count = 0;
 static TaskHandle_t s_cron_task = NULL;
 

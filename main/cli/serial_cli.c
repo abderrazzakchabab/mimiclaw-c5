@@ -1,3 +1,4 @@
+#include "esp_attr.h"
 #include "experiment_probe.h"
 #include "serial_cli.h"
 #include "mimi_config.h"
@@ -1278,7 +1279,7 @@ static int cmd_mem_vec(int argc, char **argv)
         return 1;
     }
     if (argv[1][0] == '?') {          /* a query: rank and print, store nothing */
-        static char buf[MIMI_PROFILE_RENDER_BUDGET + 1];
+        EXT_RAM_BSS_ATTR static char buf[MIMI_PROFILE_RENDER_BUDGET + 1];
         size_t r = profile_render_by_vector(buf, sizeof(buf),
                                             MIMI_PROFILE_RENDER_BUDGET,
                                             vec, PROFILE_EMBED_DIM);
@@ -1327,7 +1328,7 @@ static int cmd_mem_dump(int argc, char **argv)
        what a turn would put in the prompt. An optional query shows how the
        ranking responds to a message. */
     const char *query = (argc > 1) ? argv[1] : NULL;
-    static char buf[MIMI_PROFILE_RENDER_BUDGET + MIMI_EVENTS_RENDER_BUDGET + 2];
+    EXT_RAM_BSS_ATTR static char buf[MIMI_PROFILE_RENDER_BUDGET + MIMI_EVENTS_RENDER_BUDGET + 2];
     size_t n = profile_render(buf, sizeof(buf), MIMI_PROFILE_RENDER_BUDGET, query);
     /* A turn carries the event log as well as the slots, each under its own
        budget. Printing the slots alone showed a prompt the device never
@@ -1348,7 +1349,7 @@ static int cmd_mem_dump(int argc, char **argv)
 static int cmd_mem_dump_all(int argc, char **argv)
 {
     (void)argc; (void)argv;
-    static char buf[16 * 1024];
+    EXT_RAM_BSS_ATTR static char buf[16 * 1024];
     size_t n = profile_render(buf, sizeof(buf), sizeof(buf) - 1, NULL);
     printf("=== ALL %d slots, %d bytes ===\n%s", (int)profile_count(),
            (int)n, n ? buf : "");
@@ -1511,7 +1512,7 @@ static int cmd_chat_buf(int argc, char **argv)
        than match the tokenizer's rules, the harness sends base64 and this
        decodes it, which no console quirk can reach. Text without the prefix is
        still taken literally, so the command stays usable by hand. */
-    static char decoded[CHAT_BUF_MAX];
+    EXT_RAM_BSS_ATTR static char decoded[CHAT_BUF_MAX];
     const char *raw = chat_buf_args.text->sval[0];
     if (!raw) raw = "";
     size_t n = 0;

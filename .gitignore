@@ -64,3 +64,6 @@ nanobot/
 Thumbs.db
 references/
 .venv/
+
+# Claude/OMC state
+.omc/

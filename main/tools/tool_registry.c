@@ -1,3 +1,4 @@
+#include "mcp/mcp_client.h"
 #include "experiment_probe.h"
 #include "tool_registry.h"
 #include "mimi_config.h"
@@ -146,6 +147,11 @@ static void build_tools_json(void)
 
         cJSON_AddItemToArray(arr, tool);
     }
+
+    /* Tools discovered on MCP servers (see mcp/mcp_client.c). */
+    int before = cJSON_GetArraySize(arr);
+    mcp_client_append_tools(arr);
+    emitted += cJSON_GetArraySize(arr) - before;
 
     /* Publish the new string before releasing the old one, so a reader that
        already holds the old pointer keeps a valid allocation for as long as
@@ -553,6 +559,11 @@ esp_err_t tool_registry_execute(const char *name, const char *input_json,
             }
             return r;
         }
+    }
+
+    if (mcp_client_owns_tool(name)) {
+        ESP_LOGI(TAG, "Executing MCP tool: %s", name);
+        return mcp_client_call_tool(name, input_json, output, output_size);
     }
 
     ESP_LOGW(TAG, "Unknown tool: %s", name);

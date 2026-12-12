@@ -1153,3 +1153,8 @@ esp_err_t llm_chat_tools(const char *system_prompt,
  esp_err_t e=llm_chat_tools_impl(system_prompt,messages,tools_json,resp);
  resource_end(e);return e;
 }
+
+bool llm_has_api_key(void)
+{
+    return s_api_key[0] != '\0';
+}
