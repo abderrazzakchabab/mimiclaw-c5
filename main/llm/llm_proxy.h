@@ -62,7 +62,7 @@ float llm_proxy_temperature(void);
 
 typedef struct {
     char id[64];        /* "toolu_xxx" */
-    char name[32];      /* "web_search" */
+    char name[72];      /* "web_search", MCP names up to 64 */
     char *input;        /* heap-allocated JSON string */
     size_t input_len;
     char *thought_signature;  /* Gemini 3.x: must be echoed back on follow-up */
