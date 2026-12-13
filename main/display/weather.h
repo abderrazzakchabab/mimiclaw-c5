@@ -8,6 +8,8 @@
 
 #include <stdbool.h>
 #include <time.h>
+#include <stddef.h>
+#include "esp_err.h"
 
 #define WEATHER_DAYS 3
 
@@ -33,5 +35,8 @@ void weather_get(weather_t *out);
 void weather_refresh(void);
 /* Short English description of a WMO code, e.g. "Partly cloudy". */
 const char *weather_text(int code);
+/* Agent tool "get_weather": {"location"?: city, "days"?: 1-7}. With no
+ * location it uses the board's own (IP-based or user-set) location. */
+esp_err_t weather_tool_execute(const char *input_json, char *output, size_t output_size);
 /* Console: weather, weather_loc auto | <city> | <lat> <lon> [name]. */
 void weather_register_cli(void);

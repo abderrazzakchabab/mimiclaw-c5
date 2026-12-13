@@ -103,6 +103,10 @@ at boot and every 12 hours). Set it by hand with `weather_loc <city>` (looked
 up by name) or `weather_loc <lat> <lon> [name]`, and go back with
 `weather_loc auto`. `weather` prints the current data and the mode.
 
+The agent has a matching `get_weather` tool (`{"location"?: city, "days"?: 1-7}`):
+without a location it uses the board's own place, so "do I need an umbrella
+tomorrow?" just works; with one it looks the city up.
+
 `screenshot [home|chat|ask|status]` dumps the screen over USB;
 `scripts/screenshot.py home out.png` turns it into a PNG.
 

@@ -1,4 +1,5 @@
 #include "mcp/mcp_client.h"
+#include "display/weather.h"
 #include "experiment_probe.h"
 #include "tool_registry.h"
 #include "mimi_config.h"
@@ -196,6 +197,23 @@ esp_err_t tool_registry_init(void)
         .execute = tool_get_time_execute,
     };
     register_tool(&gt);
+
+    /* Register get_weather (Open-Meteo, display/weather.c) */
+    mimi_tool_t wx = {
+        .name = "get_weather",
+        .description = "Current weather and a daily forecast (temperature, conditions, precipitation "
+                       "and its chance, sunrise/sunset). Omit location for the user's own location "
+                       "(found from the board's public IP, or set by the user). Use this instead of "
+                       "web_search for weather questions; forecasts go up to 7 days ahead.",
+        .input_schema_json =
+            "{\"type\":\"object\","
+            "\"properties\":{"
+            "\"location\":{\"type\":\"string\",\"description\":\"City name, e.g. Lisbon. Omit for the user's location.\"},"
+            "\"days\":{\"type\":\"integer\",\"description\":\"Forecast days, 1-7 (default 3)\"}},"
+            "\"required\":[]}",
+        .execute = weather_tool_execute,
+    };
+    register_tool(&wx);
 
     /* Register read_file */
     mimi_tool_t rf = {

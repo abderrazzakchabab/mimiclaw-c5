@@ -138,6 +138,28 @@ static void set_error(const char *msg)
     xSemaphoreGive(s_lock);
 }
 
+/* Look a place up by name. Fills lat/lon and a "City, CC" label. */
+static bool geocode_lookup(const char *query, char *buf, float *lat, float *lon, char *label, size_t n)
+{
+    char enc[128], url[256];
+    url_encode(query, enc, sizeof(enc));
+    snprintf(url, sizeof(url),
+             "http://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=%s", enc);
+    if (http_get(url, buf, HTTP_BUF) < 0) return false;
+    cJSON *root = cJSON_Parse(buf);
+    cJSON *res = root ? cJSON_GetArrayItem(cJSON_GetObjectItem(root, "results"), 0) : NULL;
+    if (res) {
+        cJSON *name = cJSON_GetObjectItem(res, "name");
+        cJSON *country = cJSON_GetObjectItem(res, "country_code");
+        *lat = num(res, "latitude", 0);
+        *lon = num(res, "longitude", 0);
+        snprintf(label, n, "%s%s%s", cJSON_IsString(name) ? name->valuestring : query,
+                 cJSON_IsString(country) ? ", " : "", cJSON_IsString(country) ? country->valuestring : "");
+    }
+    cJSON_Delete(root);
+    return res != NULL;
+}
+
 static bool geocode(const char *query, char *buf)
 {
     char enc[128], url[256];
@@ -326,6 +348,106 @@ const char *weather_text(int code)
     case 96: case 99: return "Thunder, hail";
     default: return "-";
     }
+}
+
+/* ── agent tool: get_weather ──────────────────────────────────────── */
+
+static esp_err_t forecast_text(float lat, float lon, const char *place, int days,
+                               char *buf, char *out, size_t n)
+{
+    char url[448];
+    snprintf(url, sizeof(url),
+             "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
+             "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day"
+             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
+             "precipitation_probability_max,sunrise,sunset"
+             "&timezone=auto&forecast_days=%d",
+             lat, lon, days);
+    if (http_get(url, buf, HTTP_BUF) < 0) {
+        snprintf(out, n, "Error: could not reach the weather service (open-meteo.com).");
+        return ESP_FAIL;
+    }
+    cJSON *root = cJSON_Parse(buf);
+    cJSON *cur = root ? cJSON_GetObjectItem(root, "current") : NULL;
+    cJSON *daily = root ? cJSON_GetObjectItem(root, "daily") : NULL;
+    if (!cur || !daily) {
+        cJSON_Delete(root);
+        snprintf(out, n, "Error: unexpected reply from the weather service.");
+        return ESP_FAIL;
+    }
+    cJSON *tz = cJSON_GetObjectItem(root, "timezone");
+    cJSON *ctime = cJSON_GetObjectItem(cur, "time");
+    size_t o = 0;
+    o += snprintf(out + o, n - o, "Weather for %s (%.2f, %.2f), timezone %s\n", place, lat, lon,
+                  cJSON_IsString(tz) ? tz->valuestring : "?");
+    o += snprintf(out + o, n - o, "Now (%s): %.1f C (feels %.1f C), %s, humidity %d%%, wind %.0f km/h, %s\n",
+                  cJSON_IsString(ctime) ? ctime->valuestring : "-",
+                  num(cur, "temperature_2m", 0), num(cur, "apparent_temperature", 0),
+                  weather_text((int)num(cur, "weather_code", -1)), (int)num(cur, "relative_humidity_2m", 0),
+                  num(cur, "wind_speed_10m", 0), num(cur, "is_day", 1) ? "day" : "night");
+    cJSON *date = cJSON_GetObjectItem(daily, "time");
+    cJSON *code = cJSON_GetObjectItem(daily, "weather_code");
+    cJSON *tmax = cJSON_GetObjectItem(daily, "temperature_2m_max");
+    cJSON *tmin = cJSON_GetObjectItem(daily, "temperature_2m_min");
+    cJSON *rain = cJSON_GetObjectItem(daily, "precipitation_sum");
+    cJSON *prob = cJSON_GetObjectItem(daily, "precipitation_probability_max");
+    cJSON *rise = cJSON_GetObjectItem(daily, "sunrise");
+    cJSON *set = cJSON_GetObjectItem(daily, "sunset");
+    for (int i = 0; i < days && o < n - 1; i++) {
+        cJSON *d = cJSON_GetArrayItem(date, i), *r = cJSON_GetArrayItem(rise, i), *s = cJSON_GetArrayItem(set, i);
+        cJSON *c = cJSON_GetArrayItem(code, i), *hi = cJSON_GetArrayItem(tmax, i), *lo = cJSON_GetArrayItem(tmin, i);
+        cJSON *p = cJSON_GetArrayItem(rain, i), *pp = cJSON_GetArrayItem(prob, i);
+        const char *rs = cJSON_IsString(r) ? r->valuestring : "", *ss = cJSON_IsString(s) ? s->valuestring : "";
+        o += snprintf(out + o, n - o,
+                      "%s: %s, %.0f..%.0f C, precipitation %.1f mm (%d%% chance), sunrise %s, sunset %s\n",
+                      cJSON_IsString(d) ? d->valuestring : "?",
+                      weather_text(cJSON_IsNumber(c) ? c->valueint : -1),
+                      cJSON_IsNumber(lo) ? lo->valuedouble : 0, cJSON_IsNumber(hi) ? hi->valuedouble : 0,
+                      cJSON_IsNumber(p) ? p->valuedouble : 0, cJSON_IsNumber(pp) ? pp->valueint : 0,
+                      strlen(rs) > 11 ? rs + 11 : rs, strlen(ss) > 11 ? ss + 11 : ss);
+    }
+    cJSON_Delete(root);
+    return ESP_OK;
+}
+
+esp_err_t weather_tool_execute(const char *input_json, char *output, size_t output_size)
+{
+    char location[64] = "";
+    int days = 3;
+    cJSON *in = cJSON_Parse(input_json ? input_json : "{}");
+    if (in) {
+        cJSON *l = cJSON_GetObjectItem(in, "location");
+        cJSON *d = cJSON_GetObjectItem(in, "days");
+        if (cJSON_IsString(l)) snprintf(location, sizeof(location), "%s", l->valuestring);
+        if (cJSON_IsNumber(d)) days = d->valueint;
+        cJSON_Delete(in);
+    }
+    if (days < 1) days = 1;
+    if (days > 7) days = 7;
+
+    char *buf = heap_caps_malloc(HTTP_BUF, MALLOC_CAP_SPIRAM);
+    if (!buf) {
+        snprintf(output, output_size, "Error: out of memory");
+        return ESP_ERR_NO_MEM;
+    }
+    float lat = 0, lon = 0;
+    char place[96] = "";
+    esp_err_t err = ESP_OK;
+    if (location[0]) {
+        if (!geocode_lookup(location, buf, &lat, &lon, place, sizeof(place))) {
+            snprintf(output, output_size, "Error: no place found for \"%s\". Try a bigger nearby city.", location);
+            err = ESP_ERR_NOT_FOUND;
+        }
+    } else {
+        if (!s_task) load_location();               /* display not running: read the saved place */
+        lat = s_loc.lat;
+        lon = s_loc.lon;
+        snprintf(place, sizeof(place), "%s (the user's location, %s)", s_loc.name,
+                 s_loc.auto_loc ? "from public IP" : "set by the user");
+    }
+    if (err == ESP_OK) err = forecast_text(lat, lon, place, days, buf, output, output_size);
+    free(buf);
+    return err;
 }
 
 /* ── console ──────────────────────────────────────────────────────── */
