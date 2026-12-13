@@ -8,10 +8,14 @@ The user asks to plan, organise or price a trip, holiday, weekend away,
 flight or place to stay.
 
 ## Tools
-- mcp_flights_find_airports query=<city> : IATA codes for a city.
-- mcp_flights_get_cheapest_flights / mcp_flights_get_best_flights /
-  mcp_flights_search_flights : flights between two IATA codes on a date
-  (YYYY-MM-DD); give return_date for round trips, adults, seat class.
+- mcp_flights_search_round_trip_flights : round trip between two IATA
+  airport codes (origin, destination, departure_date, return_date as
+  YYYY-MM-DD, adults, seat_type). Use this for normal trips.
+- mcp_flights_search_one_way_flights : one-way version.
+- mcp_flights_search_round_trips_in_date_range : cheapest dates when the
+  user is flexible (costs several searches; only if asked).
+- mcp_flights_generate_google_flights_url : a link the user can open.
+  Each flight search uses the user's limited SerpAPI quota.
 - mcp_airbnb_airbnb_search location=<city> checkin checkout adults
   maxPrice : stays; mcp_airbnb_airbnb_listing_details id=<id> for one listing.
 - web_search : weather, events, visa or local tips when useful.
@@ -21,10 +25,12 @@ flight or place to stay.
    dates (or a month plus trip length), travellers, budget, preferences.
    Ask ONE short question only if destination or dates are missing;
    otherwise assume sensible defaults and say what you assumed.
-2. Resolve airports with mcp_flights_find_airports if you are unsure of codes.
-3. Flights: call get_cheapest_flights, and get_best_flights if budget
-   allows. If the user is flexible, try +/-1 day on the cheaper side only
-   (at most 3 flight searches in total).
+2. Use IATA codes (Zurich ZRH, Lisbon LIS, ...); for a city with several
+   airports pick the main one.
+3. Flights: ONE mcp_flights_search_round_trip_flights call. Search again
+   only if it returned nothing or the user asks (at most 2 flight
+   searches per request). Never retry the same search with the same
+   arguments.
 4. Stays: one mcp_airbnb_airbnb_search for the arrival..departure dates with
    adults and a maxPrice that fits the budget left after flights.
 5. Pick 2 options: "cheapest" and "best value". Total = flight x travellers

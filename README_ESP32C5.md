@@ -129,8 +129,11 @@ can't run. Run them on a PC or server, expose them over HTTP, and add them
 with `mcp_add`. For example, the travel servers used by the trip planner:
 
 ```bash
-# Google Flights: no API key, serves HTTP itself
-uvx --from google-flights-mcp google-flights-mcp serve --transport http --host 0.0.0.0 --port 8301
+# Google Flights via SerpAPI (free key: 250 searches/month at serpapi.com)
+export SERPAPI_API_KEY=...        # better: keep it in a chmod 600 .env file
+npx -y supergateway \
+  --stdio "uvx --from git+https://github.com/HaroldLeo/google-flights-mcp mcp-server-google-flights" \
+  --outputTransport streamableHttp --stateful --port 8301 --streamableHttpPath /mcp
 # Airbnb: stdio server wrapped by supergateway
 npx -y supergateway --stdio "npx -y @openbnb/mcp-server-airbnb" \
   --outputTransport streamableHttp --stateful --port 8302 --streamableHttpPath /mcp
@@ -140,6 +143,9 @@ npx -y supergateway --stdio "npx -y @openbnb/mcp-server-airbnb" \
 mcp_add flights http://<pc-ip>:8301/mcp
 mcp_add airbnb  http://<pc-ip>:8302/mcp
 ```
+
+Scraper-only flight servers fail from Switzerland and the EU, where Google
+shows a cookie-consent page first; SerpAPI avoids that.
 
 Only expose these servers on a network you trust: plain HTTP has no
 authentication.
