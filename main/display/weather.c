@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_http_client.h"
 #include "esp_console.h"
 #include "cJSON.h"
@@ -21,16 +22,20 @@ static const char *TAG = "weather";
 #define REFRESH_FAIL_MS  (2 * 60 * 1000)
 #define HTTP_BUF         4096
 #define TASK_STACK       (5 * 1024)
+#define IP_LOOKUP_US     (12LL * 3600 * 1000000)   /* re-check the public IP twice a day */
 
 typedef struct {
     char name[32];
     float lat, lon;
+    bool auto_loc;                     /* follow the public IP's location */
 } location_t;
 
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
 static weather_t s_data;
-static location_t s_loc = { "Zurich", 47.3769f, 8.5417f };
+static location_t s_loc = { "Zurich", 47.3769f, 8.5417f, true };
+static int64_t s_ip_at;                /* last IP lookup, 0 = never */
+static volatile bool s_ip_now;         /* console asked for a lookup */
 static char s_geo_query[64];           /* pending city lookup from the console */
 
 /* ── helpers ──────────────────────────────────────────────────────── */
@@ -48,6 +53,8 @@ static void load_location(void)
     cJSON *name = cJSON_GetObjectItem(root, "name");
     cJSON *lat = cJSON_GetObjectItem(root, "lat");
     cJSON *lon = cJSON_GetObjectItem(root, "lon");
+    cJSON *autol = cJSON_GetObjectItem(root, "auto");
+    s_loc.auto_loc = cJSON_IsBool(autol) ? cJSON_IsTrue(autol) : false;
     if (cJSON_IsNumber(lat) && cJSON_IsNumber(lon)) {
         s_loc.lat = (float)lat->valuedouble;
         s_loc.lon = (float)lon->valuedouble;
@@ -64,7 +71,8 @@ static void save_location(void)
         ESP_LOGW(TAG, "cannot write %s", WEATHER_FILE);
         return;
     }
-    fprintf(f, "{\"name\":\"%s\",\"lat\":%.4f,\"lon\":%.4f}\n", s_loc.name, s_loc.lat, s_loc.lon);
+    fprintf(f, "{\"name\":\"%s\",\"lat\":%.4f,\"lon\":%.4f,\"auto\":%s}\n",
+            s_loc.name, s_loc.lat, s_loc.lon, s_loc.auto_loc ? "true" : "false");
     fclose(f);
 }
 
@@ -152,10 +160,40 @@ static bool geocode(const char *query, char *buf)
         printf("weather: location set to %s%s%s (%.4f, %.4f)\n", s_loc.name,
                cJSON_IsString(country) ? ", " : "", cJSON_IsString(country) ? country->valuestring : "",
                s_loc.lat, s_loc.lon);
+        s_loc.auto_loc = false;
         save_location();
         ok = true;
     } else {
         printf("weather: no place found for \"%s\"\n", query);
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+/* Approximate location of the board's public IP (city level) from
+ * ip-api.com: free, no key, plain HTTP. Sends only the request itself. */
+static bool ip_locate(char *buf)
+{
+    if (http_get("http://ip-api.com/json/?fields=status,message,city,countryCode,lat,lon",
+                 buf, HTTP_BUF) < 0) {
+        ESP_LOGW(TAG, "IP location lookup failed");
+        return false;
+    }
+    cJSON *root = cJSON_Parse(buf);
+    cJSON *status = root ? cJSON_GetObjectItem(root, "status") : NULL;
+    bool ok = cJSON_IsString(status) && strcmp(status->valuestring, "success") == 0;
+    if (ok) {
+        cJSON *city = cJSON_GetObjectItem(root, "city");
+        cJSON *cc = cJSON_GetObjectItem(root, "countryCode");
+        s_loc.lat = num(root, "lat", s_loc.lat);
+        s_loc.lon = num(root, "lon", s_loc.lon);
+        snprintf(s_loc.name, sizeof(s_loc.name), "%s", cJSON_IsString(city) ? city->valuestring : "Here");
+        ESP_LOGI(TAG, "location from public IP: %s, %s (%.3f, %.3f)", s_loc.name,
+                 cJSON_IsString(cc) ? cc->valuestring : "?", s_loc.lat, s_loc.lon);
+        save_location();
+    } else {
+        cJSON *msg = root ? cJSON_GetObjectItem(root, "message") : NULL;
+        ESP_LOGW(TAG, "IP location: %s", cJSON_IsString(msg) ? msg->valuestring : "bad reply");
     }
     cJSON_Delete(root);
     return ok;
@@ -226,6 +264,11 @@ static void weather_task(void *arg)
             s_geo_query[0] = '\0';
             geocode(q, buf);
         }
+        int64_t now = esp_timer_get_time();
+        if (s_loc.auto_loc && (s_ip_now || !s_ip_at || now - s_ip_at > IP_LOOKUP_US)) {
+            s_ip_now = false;
+            if (ip_locate(buf)) s_ip_at = now;
+        }
         bool ok = fetch(buf);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(ok ? REFRESH_OK_MS : REFRESH_FAIL_MS));
     }
@@ -291,7 +334,8 @@ static int cmd_weather(int argc, char **argv)
 {
     weather_t w;
     weather_get(&w);
-    printf("location: %s (%.4f, %.4f)\n", s_loc.name, s_loc.lat, s_loc.lon);
+    printf("location: %s (%.4f, %.4f), %s\n", s_loc.name, s_loc.lat, s_loc.lon,
+           s_loc.auto_loc ? "automatic from public IP" : "set by hand");
     if (w.valid) {
         printf("now: %.1f C, %s, humidity %d%%, wind %.0f km/h\n", w.temp, weather_text(w.code), w.humidity, w.wind);
         for (int i = 0; i < WEATHER_DAYS; i++) {
@@ -307,8 +351,16 @@ static int cmd_weather(int argc, char **argv)
 static int cmd_weather_loc(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("usage: weather_loc <city name>   or   weather_loc <lat> <lon> [name]\n");
+        printf("usage: weather_loc auto | <city name> | <lat> <lon> [name]\n");
         return 1;
+    }
+    if (argc == 2 && strcmp(argv[1], "auto") == 0) {
+        s_loc.auto_loc = true;
+        s_ip_now = true;
+        save_location();
+        printf("weather: location will follow the public IP\n");
+        weather_refresh();
+        return 0;
     }
     char *end1, *end2;
     float lat = argc >= 3 ? strtof(argv[1], &end1) : 0;
@@ -317,6 +369,7 @@ static int cmd_weather_loc(int argc, char **argv)
         s_loc.lat = lat;
         s_loc.lon = lon;
         snprintf(s_loc.name, sizeof(s_loc.name), "%s", argc >= 4 ? argv[3] : "Here");
+        s_loc.auto_loc = false;
         save_location();
         printf("weather: location set to %s (%.4f, %.4f)\n", s_loc.name, lat, lon);
     } else {
@@ -339,7 +392,7 @@ void weather_register_cli(void)
     esp_console_cmd_register(&w);
     const esp_console_cmd_t l = {
         .command = "weather_loc",
-        .help = "Set the weather location: weather_loc <city> | <lat> <lon> [name]",
+        .help = "Weather location: weather_loc auto | <city> | <lat> <lon> [name]",
         .func = &cmd_weather_loc,
     };
     esp_console_cmd_register(&l);

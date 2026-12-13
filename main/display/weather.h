@@ -3,7 +3,8 @@
 /* Current weather and a 3-day forecast for the Home tab, from Open-Meteo
  * (free, no API key). Fetched every 30 minutes over plain HTTP: the data is
  * public and HTTP avoids a TLS handshake in the C5's scarce internal RAM.
- * The location is kept in /spiffs/config/weather.json (default Zurich). */
+ * The location follows the board's public IP (ip-api.com) unless set by
+ * hand; it is kept in /spiffs/config/weather.json. */
 
 #include <stdbool.h>
 #include <time.h>
@@ -32,5 +33,5 @@ void weather_get(weather_t *out);
 void weather_refresh(void);
 /* Short English description of a WMO code, e.g. "Partly cloudy". */
 const char *weather_text(int code);
-/* Console: weather, weather_loc <city> | <lat> <lon> [name]. */
+/* Console: weather, weather_loc auto | <city> | <lat> <lon> [name]. */
 void weather_register_cli(void);

@@ -97,9 +97,11 @@ boot without Wi-Fi, the screen shows the captive-portal setup instead.
 
 Weather comes from [Open-Meteo](https://open-meteo.com) (free, no key),
 every 30 minutes. It uses plain HTTP to avoid a TLS handshake in the C5's
-small internal RAM; the data is public. Set the place with
-`weather_loc <city>` (looked up by name) or `weather_loc <lat> <lon> [name]`;
-the default is Zurich. `weather` prints the current data.
+small internal RAM; the data is public. By default the place follows the
+board's public IP (city-level, from [ip-api.com](https://ip-api.com), checked
+at boot and every 12 hours). Set it by hand with `weather_loc <city>` (looked
+up by name) or `weather_loc <lat> <lon> [name]`, and go back with
+`weather_loc auto`. `weather` prints the current data and the mode.
 
 `screenshot [home|chat|ask|status]` dumps the screen over USB;
 `scripts/screenshot.py home out.png` turns it into a PNG.
