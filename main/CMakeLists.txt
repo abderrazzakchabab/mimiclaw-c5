@@ -36,6 +36,7 @@ idf_component_register(
         "display/display_hw.c"
         "display/display_gfx.c"
         "display/display_pages.c"
+        "display/weather.c"
         "display/display_ui.c"
         "mcp/mcp_client.c"
     INCLUDE_DIRS

@@ -20,7 +20,7 @@
 #define UI_MAX_PROMPTS  4
 #define UI_PROMPT_MAX   120
 
-typedef enum { TAB_CHAT, TAB_ASK, TAB_STATUS, TAB_COUNT } ui_tab_t;
+typedef enum { TAB_HOME, TAB_CHAT, TAB_ASK, TAB_STATUS, TAB_COUNT } ui_tab_t;
 typedef enum { ENTRY_USER, ENTRY_MIMI } entry_kind_t;
 
 typedef struct {
@@ -63,3 +63,7 @@ static inline int ask_btn_y(int i) { return UI_CONTENT_Y + 6 + (i / 2) * (ASK_BT
 /* display_pages.c */
 void pages_render(void);
 void pages_render_calibration(int step, const char *msg);
+
+/* Home tab: left column clock/date/weather, right column calendar. */
+#define HOME_SPLIT_X  160
+#define HOME_WX_Y     104                      /* weather block; tap it to refresh */

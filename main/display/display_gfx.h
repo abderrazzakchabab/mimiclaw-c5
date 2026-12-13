@@ -31,6 +31,8 @@ uint16_t *gfx_fb(void);
 void gfx_fill(uint16_t c);
 void gfx_rect(int x, int y, int w, int h, uint16_t c);
 void gfx_frame(int x, int y, int w, int h, uint16_t c);
+/* Filled circle. */
+void gfx_circle(int cx, int cy, int r, uint16_t c);
 /* Draw len bytes (len < 0: whole string). Returns the x after the text. */
 int gfx_text(int x, int y, const char *s, int len, uint16_t fg, int scale);
 void gfx_text_center(int cx, int y, const char *s, uint16_t fg, int scale);

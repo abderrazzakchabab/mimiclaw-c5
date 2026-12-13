@@ -85,10 +85,24 @@ boot without Wi-Fi, the screen shows the captive-portal setup instead.
 
 ## Touch screen
 
+![Home tab](assets/nm-cyd-c5-home.png)
+
+- **Home** (default): clock, date, current weather with an icon, today's
+  high and low, the next two days, and a month calendar with today marked.
+  Tap the weather to refresh it.
 - **Chat**: mirrors Telegram, web and console conversations.
 - **Ask**: one-tap prompts, read from `/spiffs/screen_prompts.txt` (one per
   line) or built-in defaults.
 - **Status**: Wi-Fi and IP, AI model and key status, Telegram, free memory and uptime.
+
+Weather comes from [Open-Meteo](https://open-meteo.com) (free, no key),
+every 30 minutes. It uses plain HTTP to avoid a TLS handshake in the C5's
+small internal RAM; the data is public. Set the place with
+`weather_loc <city>` (looked up by name) or `weather_loc <lat> <lon> [name]`;
+the default is Zurich. `weather` prints the current data.
+
+`screenshot [home|chat|ask|status]` dumps the screen over USB;
+`scripts/screenshot.py home out.png` turns it into a PNG.
 
 Console commands: `touch_cal` runs a 3-point calibration (stored in NVS),
 `touch_raw` prints raw touch readings, and `screen <0-100>|on|off` sets the brightness.

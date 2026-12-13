@@ -17,6 +17,8 @@
 #include "mimi_config.h"
 #include "bus/message_bus.h"
 #include "llm/llm_proxy.h"
+#include "weather.h"
+#include "mbedtls/base64.h"
 
 static const char *TAG = "disp_ui";
 
@@ -106,6 +108,7 @@ void display_ui_set_mode(disp_mode_t mode)
         esp_sntp_setservername(0, "pool.ntp.org");
         esp_sntp_init();
     }
+    if (mode == DISP_MODE_READY) weather_start();
 }
 
 static void load_prompts(void)
@@ -175,6 +178,10 @@ static void handle_tap(int x, int y)
     if (y >= UI_TAB_Y) {
         g_ui.tab = (ui_tab_t)(x * TAB_COUNT / DISP_W);
         g_ui.scroll = 0;
+        return;
+    }
+    if (g_ui.tab == TAB_HOME && x < HOME_SPLIT_X && y >= HOME_WX_Y - 6) {
+        weather_refresh();
         return;
     }
     if (g_ui.tab == TAB_ASK && llm_has_api_key()) {
@@ -424,11 +431,40 @@ static int cmd_screen(int argc, char **argv)
     return 0;
 }
 
+/* screenshot [home|chat|ask|status]: dump the framebuffer as base64 RGB565
+ * (panel byte order) between SHOT_BEGIN / SHOT_END lines, for docs and
+ * remote checks of the layout. */
+static int cmd_screenshot(int argc, char **argv)
+{
+    static const char *const names[TAB_COUNT] = { "home", "chat", "ask", "status" };
+    if (argc >= 2) {
+        for (int i = 0; i < TAB_COUNT; i++) {
+            if (strcmp(argv[1], names[i]) == 0) g_ui.tab = (ui_tab_t)i;
+        }
+    }
+    s_dirty = true;
+    vTaskDelay(pdMS_TO_TICKS(300));                  /* let the UI task redraw */
+    const uint8_t *fb = (const uint8_t *)gfx_fb();
+    const size_t total = (size_t)DISP_W * DISP_H * 2;
+    char line[80];
+    printf("SHOT_BEGIN %d %d\n", DISP_W, DISP_H);
+    for (size_t off = 0; off < total; off += 57) {
+        size_t n = total - off < 57 ? total - off : 57, olen = 0;
+        mbedtls_base64_encode((unsigned char *)line, sizeof(line), &olen, fb + off, n);
+        line[olen] = '\0';
+        printf("%s\n", line);
+    }
+    printf("SHOT_END\n");
+    return 0;
+}
+
 void display_ui_register_cli(void)
 {
+    weather_register_cli();
     const esp_console_cmd_t cmds[] = {
         { .command = "touch_cal", .help = "Calibrate the touch screen (tap 3 crosses on screen)", .func = &cmd_touch_cal },
         { .command = "touch_raw", .help = "Log raw touch readings for 10 s", .func = &cmd_touch_raw },
+        { .command = "screenshot", .help = "Dump the screen as base64: screenshot [home|chat|ask|status]", .func = &cmd_screenshot },
         { .command = "screen", .help = "Screen brightness: screen <0-100>|on|off", .func = &cmd_screen },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {

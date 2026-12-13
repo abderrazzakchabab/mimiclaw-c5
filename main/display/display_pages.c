@@ -13,8 +13,9 @@
 #include "wifi/wifi_manager.h"
 #include "llm/llm_proxy.h"
 #include "channels/telegram/telegram_bot.h"
+#include "weather.h"
 
-static const char *const TAB_NAMES[TAB_COUNT] = { "Chat", "Ask", "Status" };
+static const char *const TAB_NAMES[TAB_COUNT] = { "Home", "Chat", "Ask", "Status" };
 
 static void ap_name(char *out, size_t n)
 {
@@ -232,6 +233,185 @@ static void render_setup(void)
     gfx_text(16, 194, "The board restarts when done.", -1, COL_DIM, 1);
 }
 
+/* ── Home: clock, date, weather, month calendar ───────────────────── */
+
+typedef enum { WX_SUN, WX_PART, WX_CLOUD, WX_FOG, WX_RAIN, WX_SNOW, WX_STORM } wx_kind_t;
+
+static wx_kind_t wx_kind(int code)
+{
+    if (code <= 1) return WX_SUN;
+    if (code == 2) return WX_PART;
+    if (code == 3) return WX_CLOUD;
+    if (code == 45 || code == 48) return WX_FOG;
+    if ((code >= 71 && code <= 77) || code == 85 || code == 86) return WX_SNOW;
+    if (code >= 95) return WX_STORM;
+    if (code >= 51) return WX_RAIN;
+    return WX_CLOUD;
+}
+
+#define COL_SUN   GFX_RGB(255, 202, 40)
+#define COL_CLOUD GFX_RGB(176, 186, 200)
+#define COL_DARKC GFX_RGB(110, 120, 135)
+#define COL_RAIN  GFX_RGB(79, 160, 247)
+
+static void draw_cloud(int x, int y, uint16_t c)
+{
+    gfx_circle(x + 11, y + 20, 7, c);
+    gfx_circle(x + 21, y + 15, 9, c);
+    gfx_circle(x + 30, y + 21, 6, c);
+    gfx_rect(x + 11, y + 21, 20, 7, c);
+}
+
+/* A 42x40 icon at (x, y). */
+static void draw_weather_icon(int x, int y, int code, bool day)
+{
+    wx_kind_t k = wx_kind(code);
+    if (k == WX_SUN || k == WX_PART) {
+        int cx = k == WX_SUN ? x + 21 : x + 30, cy = k == WX_SUN ? y + 18 : y + 10;
+        int r = k == WX_SUN ? 9 : 7;
+        if (day) {
+            for (int i = 0; i < 8; i++) {               /* rays */
+                static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 };
+                static const int8_t dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+                int d = r + 4;
+                gfx_rect(cx + dx[i] * d - 1, cy + dy[i] * d - 1, 3, 3, COL_SUN);
+            }
+            gfx_circle(cx, cy, r, COL_SUN);
+        } else {                                        /* crescent moon */
+            gfx_circle(cx, cy, r, COL_CLOUD);
+            gfx_circle(cx + r / 2 + 1, cy - r / 2, r - 1, COL_BG);
+        }
+        if (k == WX_PART) draw_cloud(x - 2, y + 12, COL_CLOUD);
+        return;
+    }
+    if (k == WX_FOG) {
+        for (int i = 0; i < 4; i++) gfx_rect(x + 4 + (i % 2) * 4, y + 10 + i * 6, 32, 3, COL_CLOUD);
+        return;
+    }
+    draw_cloud(x, y, k == WX_STORM ? COL_DARKC : COL_CLOUD);
+    if (k == WX_RAIN) {
+        for (int i = 0; i < 4; i++) gfx_rect(x + 10 + i * 6, y + 31 + (i % 2) * 2, 2, 6, COL_RAIN);
+    } else if (k == WX_SNOW) {
+        for (int i = 0; i < 4; i++) gfx_rect(x + 10 + i * 6, y + 31 + (i % 2) * 3, 3, 3, COL_TXT);
+    } else if (k == WX_STORM) {                         /* lightning bolt */
+        gfx_rect(x + 20, y + 28, 3, 4, COL_SUN);
+        gfx_rect(x + 17, y + 31, 3, 4, COL_SUN);
+        gfx_rect(x + 20, y + 34, 3, 4, COL_SUN);
+    }
+}
+
+static void deg(char *out, size_t n, float t)
+{
+    snprintf(out, n, "%d\xB0", (int)(t < 0 ? t - 0.5f : t + 0.5f));
+}
+
+static void render_home_weather(int y)
+{
+    weather_t w;
+    weather_get(&w);
+    const int cx = HOME_SPLIT_X / 2;
+    if (!w.valid) {
+        gfx_text_center(cx, y + 14, "Weather", COL_DIM, 1);
+        gfx_text_center(cx, y + 34, w.error[0] ? "unavailable" : "loading...", COL_DIM, 1);
+        if (w.error[0]) gfx_text_center(cx, y + 54, "tap to retry", COL_DIM, 1);
+        return;
+    }
+    char t[16], hi[12], lo[12], line[40];
+    draw_weather_icon(6, y, w.code, w.is_day);
+    deg(t, sizeof(t), w.temp);
+    gfx_text(52, y + 4, t, -1, COL_TXT, 2);
+    deg(hi, sizeof(hi), w.tmax[0]);
+    deg(lo, sizeof(lo), w.tmin[0]);
+    snprintf(line, sizeof(line), "H %s", hi);
+    gfx_text(110, y + 2, line, -1, COL_WARN, 1);
+    snprintf(line, sizeof(line), "L %s", lo);
+    gfx_text(110, y + 20, line, -1, COL_ACC, 1);
+
+    gfx_text_center(cx, y + 42, weather_text(w.code), COL_TXT, 1);
+    snprintf(line, sizeof(line), "%.12s %.0fkm/h", w.place, w.wind);
+    gfx_text_center(cx, y + 60, line, COL_DIM, 1);
+
+    /* next two days */
+    time_t now = time(NULL);
+    for (int i = 1; i < WEATHER_DAYS && i <= 2; i++) {
+        struct tm tm;
+        time_t d = now + i * 86400;
+        localtime_r(&d, &tm);
+        char day[4];
+        strftime(day, sizeof(day), "%a", &tm);
+        day[2] = '\0';                                  /* "Mo" */
+        deg(hi, sizeof(hi), w.tmax[i]);
+        deg(lo, sizeof(lo), w.tmin[i]);
+        snprintf(line, sizeof(line), "%s %s/%s", day, hi, lo);
+        int x = 4 + (i - 1) * 78;
+        gfx_text(x, y + 80, line, -1, COL_DIM, 1);
+    }
+}
+
+static int days_in_month(int year, int mon /* 0-11 */)
+{
+    static const uint8_t d[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return d[mon] + (mon == 1 && leap);
+}
+
+static void render_calendar(const struct tm *now)
+{
+    const int x0 = HOME_SPLIT_X + 6, cell_w = 21, row_h = 21;
+    char title[24];
+    strftime(title, sizeof(title), "%B %Y", now);
+    gfx_text_center(x0 + 7 * cell_w / 2, UI_CONTENT_Y + 4, title, COL_ACC, 1);
+
+    static const char *const wd[7] = { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
+    int y = UI_CONTENT_Y + 24;
+    for (int i = 0; i < 7; i++) {
+        gfx_text(x0 + i * cell_w + 2, y, wd[i], -1, i >= 5 ? COL_WARN : COL_DIM, 1);
+    }
+    gfx_rect(x0, y + 17, 7 * cell_w, 1, COL_BTN_HI);
+
+    struct tm first = *now;
+    first.tm_mday = 1;
+    mktime(&first);                                     /* fills tm_wday */
+    int col = (first.tm_wday + 6) % 7;                  /* Monday first */
+    int days = days_in_month(now->tm_year + 1900, now->tm_mon);
+    y += 22;
+    for (int day = 1; day <= days; day++) {
+        char s[12];
+        snprintf(s, sizeof(s), "%2d", day);
+        int cx = x0 + col * cell_w;
+        bool today = day == now->tm_mday;
+        if (today) gfx_rect(cx - 1, y - 2, cell_w - 1, row_h - 1, COL_ACC);
+        uint16_t fg = today ? COL_BG : col >= 5 ? COL_WARN : COL_TXT;
+        gfx_text(cx + 2, y, s, 2, fg, 1);
+        if (++col == 7) {
+            col = 0;
+            y += row_h;
+        }
+    }
+}
+
+static void render_home(void)
+{
+    const int cx = HOME_SPLIT_X / 2;
+    time_t now = time(NULL);
+    gfx_rect(HOME_SPLIT_X, UI_CONTENT_Y + 2, 1, UI_CONTENT_H - 4, COL_BTN_HI);
+    if (now < 1700000000) {                             /* no NTP time yet */
+        gfx_text_center(cx, UI_CONTENT_Y + 8, "--:--", COL_DIM, 3);
+        gfx_text_center(cx, UI_CONTENT_Y + 58, "waiting for time", COL_DIM, 1);
+    } else {
+        struct tm tm;
+        localtime_r(&now, &tm);
+        char clock[8], date[32];
+        strftime(clock, sizeof(clock), "%H:%M", &tm);
+        gfx_text_center(cx, UI_CONTENT_Y + 6, clock, COL_TXT, 3);
+        strftime(date, sizeof(date), "%a %e %b %Y", &tm);
+        gfx_text_center(cx, UI_CONTENT_Y + 58, date, COL_ACC, 1);
+        render_calendar(&tm);
+    }
+    gfx_rect(8, HOME_WX_Y - 6, HOME_SPLIT_X - 16, 1, COL_BTN_HI);
+    render_home_weather(HOME_WX_Y);
+}
+
 static void render_boot(void)
 {
     gfx_text_center(DISP_W / 2, 80, "MimiClaw", COL_ACC, 3);
@@ -246,7 +426,8 @@ void pages_render(void)
     case DISP_MODE_BOOT:  render_boot(); break;
     case DISP_MODE_SETUP: render_setup(); break;
     case DISP_MODE_READY:
-        if (g_ui.tab == TAB_CHAT) render_chat();
+        if (g_ui.tab == TAB_HOME) render_home();
+        else if (g_ui.tab == TAB_CHAT) render_chat();
         else if (g_ui.tab == TAB_ASK) render_ask();
         else render_status();
         render_tabs();

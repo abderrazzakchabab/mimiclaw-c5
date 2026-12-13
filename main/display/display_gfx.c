@@ -38,6 +38,15 @@ void gfx_frame(int x, int y, int w, int h, uint16_t c)
     gfx_rect(x + w - 1, y, 1, h, c);
 }
 
+void gfx_circle(int cx, int cy, int r, uint16_t c)
+{
+    for (int dy = -r; dy <= r; dy++) {
+        int dx = 0;
+        while ((dx + 1) * (dx + 1) + dy * dy <= r * r) dx++;
+        gfx_rect(cx - dx, cy + dy, 2 * dx + 1, 1, c);
+    }
+}
+
 static int glyph_index(uint8_t ch)
 {
     if (ch >= 0x20 && ch <= 0x7E) return ch - 0x20;
