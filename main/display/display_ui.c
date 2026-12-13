@@ -14,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_console.h"
 #include "esp_sntp.h"
+#include "nvs.h"
 #include "mimi_config.h"
 #include "bus/message_bus.h"
 #include "llm/llm_proxy.h"
@@ -24,7 +25,8 @@ static const char *TAG = "disp_ui";
 
 #define POLL_MS          20
 #define REFRESH_MS       1000          /* status bar clock, busy animation */
-#define IDLE_OFF_MS      (5 * 60 * 1000)
+#define IDLE_NVS_NS      "disp_cfg"
+#define IDLE_NVS_KEY     "idle_min"     /* backlight-off timeout in minutes, 0 = always on */
 #define BUSY_TIMEOUT_US  (3LL * 60 * 1000000)
 #define TAP_SLOP_PX      10
 #define PROMPTS_FILE     MIMI_SPIFFS_BASE "/screen_prompts.txt"
@@ -36,6 +38,7 @@ static volatile bool s_wake;           /* a new reply turns the screen back on *
 static volatile bool s_req_cal;
 static volatile int64_t s_raw_log_until_us;
 static bool s_started;
+static volatile uint16_t s_idle_min;   /* 0 = screen always on (default) */
 
 void ui_lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
 void ui_unlock(void) { xSemaphoreGive(s_lock); }
@@ -351,7 +354,8 @@ static void ui_task(void *arg)
             last_touch = now;
         }
         s_wake = false;
-        if (lit && g_ui.mode == DISP_MODE_READY && now - last_touch > IDLE_OFF_MS * 1000LL) {
+        if (lit && s_idle_min && g_ui.mode == DISP_MODE_READY &&
+            now - last_touch > (int64_t)s_idle_min * 60 * 1000000LL) {
             lit = false;
             display_hw_backlight(0);
         }
@@ -381,6 +385,12 @@ esp_err_t display_ui_start(void)
         return err;
     }
     g_ui.brightness = 100;
+    nvs_handle_t h;
+    if (nvs_open(IDLE_NVS_NS, NVS_READONLY, &h) == ESP_OK) {
+        uint16_t v = 0;
+        if (nvs_get_u16(h, IDLE_NVS_KEY, &v) == ESP_OK) s_idle_min = v;
+        nvs_close(h);
+    }
     load_prompts();
     pages_render();
     display_hw_backlight(g_ui.brightness);
@@ -431,6 +441,32 @@ static int cmd_screen(int argc, char **argv)
     return 0;
 }
 
+static int cmd_screen_timeout(int argc, char **argv)
+{
+    if (argc < 2) {
+        if (s_idle_min) printf("Screen turns off after %u min idle\n", s_idle_min);
+        else printf("Screen is always on\n");
+        printf("Usage: screen_timeout <minutes>|never\n");
+        return 0;
+    }
+    int v = strcmp(argv[1], "never") == 0 || strcmp(argv[1], "off") == 0 ? 0 : atoi(argv[1]);
+    if (v < 0 || v > 1440) {
+        printf("Minutes must be 0-1440 (0 or never = always on)\n");
+        return 1;
+    }
+    s_idle_min = (uint16_t)v;
+    nvs_handle_t h;
+    if (nvs_open(IDLE_NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u16(h, IDLE_NVS_KEY, s_idle_min);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    s_wake = true;                                   /* turn it back on now */
+    if (v) printf("Screen turns off after %d min idle (saved)\n", v);
+    else printf("Screen is always on (saved)\n");
+    return 0;
+}
+
 /* screenshot [home|chat|ask|status]: dump the framebuffer as base64 RGB565
  * (panel byte order) between SHOT_BEGIN / SHOT_END lines, for docs and
  * remote checks of the layout. */
@@ -465,6 +501,7 @@ void display_ui_register_cli(void)
         { .command = "touch_cal", .help = "Calibrate the touch screen (tap 3 crosses on screen)", .func = &cmd_touch_cal },
         { .command = "touch_raw", .help = "Log raw touch readings for 10 s", .func = &cmd_touch_raw },
         { .command = "screenshot", .help = "Dump the screen as base64: screenshot [home|chat|ask|status]", .func = &cmd_screenshot },
+        { .command = "screen_timeout", .help = "Backlight idle timeout: screen_timeout <minutes>|never (default never)", .func = &cmd_screen_timeout },
         { .command = "screen", .help = "Screen brightness: screen <0-100>|on|off", .func = &cmd_screen },
     };
     for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {

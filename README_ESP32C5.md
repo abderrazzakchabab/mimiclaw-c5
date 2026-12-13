@@ -7,7 +7,7 @@ only. This fork keeps the S3 build working and adds:
 
 - **ESP32-C5 target**: single-core RISC-V at 240 MHz, 16 MB flash, 8 MB PSRAM.
 - **Touch-screen UI**: chat log, preset "Ask" prompts, status page, touch
-  calibration, and the backlight turns off when idle.
+  calibration; the screen stays on (optional idle timeout).
 - **MCP client**: the agent can call tools from remote
   [Model Context Protocol](https://modelcontextprotocol.io) servers over
   Streamable HTTP.
@@ -112,7 +112,7 @@ tomorrow?" just works; with one it looks the city up.
 
 Console commands: `touch_cal` runs a 3-point calibration (stored in NVS),
 `touch_raw` prints raw touch readings, and `screen <0-100>|on|off` sets the brightness.
-The backlight turns off after 5 minutes idle and wakes on touch. The clock
+The screen stays on all the time by default. `screen_timeout <minutes>` turns the backlight off after that long idle (a touch wakes it); `screen_timeout never` goes back to always on. The setting is saved. The clock
 syncs from `pool.ntp.org`. The timezone is set by `MIMI_TIMEZONE` in
 `main/mimi_config.h` (default: Central European Time).
 
